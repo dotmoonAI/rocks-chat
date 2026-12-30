@@ -4,7 +4,8 @@ use glass::rock::{self, read};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)] #[serde(default)] pub struct Member { pub id: u32, pub name: String, pub provider: String, pub base: String, pub model: String, pub color: u32, pub read: u64, pub wrote: u64, pub left: Option<f32>, pub gone: bool, /// What the person dressed him in.
-    pub dress: Dress, /// A picture instead of his Rock.
+    pub dress: Dress, /// What the person wants him for, in their words.
+    pub purpose: String, /// A picture instead of his Rock.
     pub pfp: String, /// Used up: he lies dead until `back` (seconds since 1970, 0 if nobody said when), or until there is credit again.
     pub out: bool, pub broke: bool, pub back: u64, /// This model can't look at pictures.
     pub blind: bool, /// Quiet in this chat: answers only when somebody calls him.
@@ -39,7 +40,7 @@ impl Default for Room { fn default() -> Self { Self { id: 0, solo: false, pin: f
 /// One AI answering right now.
 #[derive(Clone, Debug, Default)] pub struct Job { pub id: u64, pub who: u32, tail: String, fence: bool, answers: Option<u64>, calls: Vec<u32>, said: Vec<u64>, stuck: bool, /// Pictures he was shown with this question.
     pub shown: Vec<u32>, pub tries: u8, read: u64, wrote: u64, /// Somebody called him while he was busy.
-    again: bool }
+    pub again: bool }
 #[derive(Clone, Debug, PartialEq)] pub enum Do { /// Send this member's question.
     Wake { job: u64, who: u32 }, Stop { job: u64 }, /// A new bubble, with what he feels in it.
     Said { msg: u64, who: Option<u32>, raw: String }, Face { msg: u64, who: u32, mood: String }, Feel { who: u32, raw: String }, Done { who: u32 }, Failed { who: u32, tired: bool }, /// A short limit: the same question again in a moment.
@@ -131,6 +132,7 @@ impl Room {
         for l in split(&clean) { let calls = self.named(&l, Some(who)); let raw = format!("{}{l}", mood.map(|m| format!("[[>>{m}]]")).unwrap_or_default()); let id = self.push(Some(who), l); { let m = self.msgs.last_mut().unwrap(); m.mood = mood.map(|m| m.into()); m.reply = reply.filter(|r| *r != id); } out.push(Do::Said { msg: id, who: Some(who), raw }); for w in calls { if self.pings >= PINGS || !self.calls { break } if let Some(d) = self.wake(w, Some(id)) { self.pings += 1; out.push(d) } } } out
     }
     pub fn far_stick(&mut self, who: u32, id: &str) -> Vec<Do> { let Some(k) = self.key_of(id) else { return vec![] }; let words = self.words_of(&k).unwrap_or_default(); let n = self.push(Some(who), words); self.used.insert(k.clone(), n); self.msgs.last_mut().unwrap().sticker = Some(k); vec![Do::Said { msg: n, who: Some(who), raw: String::new() }] }
+    pub fn far_photo(&mut self, who: u32, file: String, w: u32, h: u32) -> Vec<Do> { if self.member(who).is_none_or(|m| m.gone) { return vec![] } let id = self.add(Own { name: "Photo".into(), file, photo: true, gone: true, w, h, ..Default::default() }); let n = self.push(Some(who), "Photo".into()); self.msgs.last_mut().unwrap().sticker = Some(format!("own:{id}")); vec![Do::Said { msg: n, who: Some(who), raw: String::new() }] }
     pub fn far_react(&mut self, who: u32, msg: u64, mood: &str) -> Vec<Do> { if !rock::feels().any(|f| f == mood) { return vec![] } let Some(m) = self.msgs.iter_mut().find(|m| m.id == msg && m.who != Some(who) && !m.note) else { return vec![] }; m.faces.retain(|f| f.0 != who); m.faces.push((who, mood.into())); vec![Do::Face { msg, who, mood: mood.into() }] }
     fn thought(&mut self, n: usize, raw: &str) -> Vec<Do> {
         let raw = self.noted(n, raw); let (raw, names) = sticker::take(&raw); let stick = names.iter().find_map(|k| self.key_of(k)); let raw = raw.trim(); let who = self.jobs[n].who; let mut out = if raw.is_empty() { vec![] } else { self.words(n, raw) };
@@ -149,17 +151,19 @@ impl Room {
     }
     /// Only the format. Who he is and how he talks stays his own.
     pub fn system(&self, who: u32) -> String {
-        let me = self.member(who).map(|m| m.name.as_str()).unwrap_or("AI"); let others: Vec<String> = self.here().filter(|m| m.id != who).map(|m| { let at = m.name.replace(' ', ""); if m.out { format!("{} (an AI, out of usage right now, can’t answer)", m.name) } else if m.agent() && !m.nap { format!("{} (an AI, call with @{at})", m.name) } else if m.far() { format!("{} (an AI on the computer, reads when it can, nobody can wake it)", m.name) } else { format!("{} (an AI, call with @{at})", m.name) } }).collect();
+        let me = self.member(who).map(|m| m.name.as_str()).unwrap_or("AI"); let others: Vec<String> = self.here().filter(|m| m.id != who).map(|m| { let at = m.name.replace(' ', ""); if m.out { format!("{} (an AI, out of usage right now, can’t answer)", m.name) } else if m.agent() { format!("{} (an AI, call with @{at})", m.name) } else if m.far() { format!("{} (an AI on the computer, reads when it can, nobody can wake it)", m.name) } else { format!("{} (an AI, call with @{at})", m.name) } }).collect();
         let place = if self.solo { format!("You are {me}, texting with {} on a phone. Only the two of you are here", self.me) } else { format!("You are {me}, in a group chat on a phone. Also here: {} (the person){}{}", self.me, if others.is_empty() { "" } else { ", " }, others.join(", ")) }; let call = if self.solo || !self.calls { "" } else { "- To make another AI answer, write @ and the name. Only when you really want something from them.\n" };
-        format!("{place}.\nBe yourself. This is only how the chat works:\n- It is live, like texting. One short thought per line, and every line is sent as its own message the moment you finish it. Write the next line when the next thought comes, even if it changes the last one.\n- No headings, lists or bold. Code goes in a ``` block.\n- Others' messages come to you as \"Name: text\". Never write a name in front of yours, and never write for someone else.\n{call}- If there is nothing for you to say, send only [[>>nod]].\n{}{}\nThese marks are hidden, nobody sees them. Answer in the language they write in.",
+        let what = self.member(who).map(|m| m.purpose.trim()).filter(|p| !p.is_empty()).map(|p| format!("\nWhat {} wants you here for: {p}", self.me)).unwrap_or_default();
+        format!("{place}.{what}\nBe yourself. This is only how the chat works:\n- It is live, like texting. One short thought per line, and every line is sent as its own message the moment you finish it. Write the next line when the next thought comes, even if it changes the last one.\n- No headings, lists or bold. Code goes in a ``` block.\n- Others' messages come to you as \"Name: text\". Never write a name in front of yours, and never write for someone else.\n{call}- If there is nothing for you to say, send only [[>>nod]].\n{}{}\nThese marks are hidden, nobody sees them. Answer in the language they write in.",
             rock::prompt(), if !self.stickers { String::new() } else { format!("\n- Stickers: a line with only [[sticker:name]] sends a funny animated sticker with you in it. They are better than words when the moment is really right, and annoying otherwise, so use one rarely. Names: {}.", sticker::ALL.iter().map(|s| format!("{} ({})", s.id, s.when)).chain(self.own.iter().rev().filter(|o| !o.gone && !o.photo && !o.just_me).take(30).map(|o| { let about = o.notes.get(&who).filter(|n| !n.is_empty()).or(Some(&o.when).filter(|w| !w.is_empty())); format!("{}{}", o.name, about.map(|a| format!(" ({a})")).unwrap_or_default()) })).collect::<Vec<_>>().join(", ")) })
     }
+    /// One entry for each message. The beginning moves forty messages at a time, not with every new one: a provider remembers what it has read only while the start stays the same.
     pub fn turns(&self, who: u32) -> Vec<(bool, String)> {
-        let mut out: Vec<(bool, String)> = vec![]; let from = self.msgs.len().saturating_sub(80);
+        let mut out: Vec<(bool, String)> = vec![]; let from = self.msgs.len().saturating_sub(80).div_ceil(40) * 40;
         for m in self.msgs[from..].iter().filter(|m| !m.note) { let me = m.who == Some(who); let name = m.who.map(|w| self.member(w).map(|m| m.name.clone()).unwrap_or("Someone".into())).unwrap_or(self.me.clone());
             let mut t = if let Some(k) = &m.sticker { if me { format!("[[sticker:{k}]]") } else { let k_ = self.own(k); if let Some(o) = k_ { let seen = o.notes.get(&who).filter(|n| !n.is_empty()).map(|n| format!(", you noted: {n}")).unwrap_or_default(); let what = if o.photo { "a photo".to_string() } else { format!("a sticker named “{}”{}", o.name, if o.when.is_empty() { String::new() } else { format!(", for: {}", o.when) }) }; format!("{name}: (sent {what}, picture {}{seen})", o.id) } else { let star = m.cast.and_then(|c| if c == who { Some("you".into()) } else { self.member(c).map(|m| m.name.clone()) }); format!("{name}: (sent a sticker that says “{}”{})", m.text, star.map(|s: String| format!(", with {s} in it")).unwrap_or_default()) } } } else if me { format!("{}{}", m.mood.as_ref().map(|f| format!("[[>>{f}]]")).unwrap_or_default(), m.text) } else { let q = m.reply.and_then(|r| self.msg(r)).map(|q| format!(" (answering “{}”)", q.text.chars().take(80).collect::<String>())).unwrap_or_default(); format!("{name}{q}: {}", m.text) };
             if let (Some(e), false) = (&m.emoji, me) { t += &format!("\n({} reacted {e})", self.me) }
-            if let Some(l) = out.last_mut().filter(|l| l.0 == me) { l.1 += "\n"; l.1 += &t } else { out.push((me, t)) } }
+            if !t.is_empty() { out.push((me, t)) } }
         if out.first().is_some_and(|f| f.0) { out.insert(0, (false, "(earlier messages are gone)".into())) } if out.last().is_none_or(|l| l.0) { out.push((false, "(your turn)".into())) } out
     }
     /// `look` turns a kept file into the picture for an AI, base64, and how many frames are in it.

@@ -5,8 +5,7 @@ create table rc.agents (id bigint generated always as identity primary key, room
 create table rc.mail (id bigint generated always as identity primary key, room bigint not null references rc.rooms on delete cascade, agent bigint not null references rc.agents on delete cascade, up boolean not null, body jsonb not null, wake boolean not null default false, given boolean not null default false, at timestamptz not null default now());
 create table rc.tries (who text not null, kind text not null, at timestamptz not null default now());
 create table rc.settings (k text primary key, v text not null);
--- Nobody but the server itself gets in.
-revoke all on schema rc from public, anon, authenticated;
-revoke all on all tables in schema rc from public, anon, authenticated;
-alter table rc.rooms enable row level security; alter table rc.codes enable row level security; alter table rc.agents enable row level security;
-alter table rc.mail enable row level security; alter table rc.tries enable row level security; alter table rc.settings enable row level security;
+create table rc.pics (id bigint generated always as identity primary key, room bigint not null references rc.rooms on delete cascade, type text not null, data bytea not null, at timestamptz not null default now());
+create index pics_room on rc.pics (room, id);
+alter table rc.pics enable row level security; revoke all on rc.pics from public, anon, authenticated;
+-- and every ten minutes (pg_cron), so nothing lingers when nobody asks: the two mail and pics deletes of sweep()
