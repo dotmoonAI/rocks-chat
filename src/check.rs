@@ -1,0 +1,7 @@
+//! Runs the parts that need no screen and boils the result down to one number, so two builds can be compared.
+use crate::{ai, room::*, text::Type}; use glass::{gear::{Gear, Item}, rock}; use std::hash::{Hash, Hasher};
+pub fn check() -> u64 { let mut h = std::hash::DefaultHasher::new(); let mut t = Type::new(None); let l = t.wrap("Olá, mundo! 😄 Como vocês estão? @gemini 日本", 17., &|_| 200.); l.hash(&mut h); let v: Vec<&str> = l.iter().map(|s| s.as_str()).collect(); let p = t.draw(&v, 44., 57., 44., false, [255; 3]); p.px.hash(&mut h);
+    let mut m = resvg::tiny_skia::Pixmap::new(240, 240).unwrap(); glass::gear::paint(&mut m, &rock::sample("happy", 1.1), [229, 116, 74], &Gear::default().with(Item::Laptop, &[]).brand("claude"), [120., 120.], 45., 1.); m.data().hash(&mut h);
+    let mut r = Room::default(); r.join(Member { name: "Claude".into(), provider: "anthropic".into(), ..Default::default() }); r.say("hi claude", None); let j = r.jobs[0].id; for b in ai::line(ai::Kind::Claude, r#"data: {"type":"content_block_delta","delta":{"text":"[[>>happy]]Hey\nyou"}}"#) { r.hear(j, b); } r.hear(j, ai::Bit::End); serde_json::to_string(&r).unwrap().hash(&mut h); r.ask(0, 1, "k", &mut |_| None).unwrap().body.hash(&mut h);
+    for w in crate::chat::WALLS.iter() { image::load_from_memory(w.3).unwrap().to_rgb8().as_raw().hash(&mut h); } std::thread::spawn(|| std::thread::sleep(std::time::Duration::from_millis(5))).join().unwrap(); h.finish() }
+#[test] fn prints() { println!("{:x}", check()) }

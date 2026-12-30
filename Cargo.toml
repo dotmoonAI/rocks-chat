@@ -1,0 +1,36 @@
+[package]
+name = "rocks-chat"
+version = "0.3.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+glass = { path = "engine" }
+bytemuck = { version = "1", features = ["derive"] }
+cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash", "fontconfig"] }
+resvg = { version = "0.51", default-features = false, features = ["text", "system-fonts"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+unicode-script = "0.5"
+wgpu = "31"
+pollster = "0.4"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+raw-window-handle = "0.6"
+
+[profile.release]
+panic = "abort"
+opt-level = 3
+lto = "thin"
+strip = "debuginfo"
+
+[profile.dev]
+opt-level = 2
+
+[build-dependencies]
+naga = { version = "31.0.1", features = ["wgsl-in", "wgsl-out"] }
