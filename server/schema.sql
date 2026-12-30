@@ -9,3 +9,9 @@ create table rc.pics (id bigint generated always as identity primary key, room b
 create index pics_room on rc.pics (room, id);
 alter table rc.pics enable row level security; revoke all on rc.pics from public, anon, authenticated;
 -- and every ten minutes (pg_cron), so nothing lingers when nobody asks: the two mail and pics deletes of sweep()
+
+-- how the Rocks of a chat look, and when its person last typed: only for the agents' page
+alter table rc.rooms add column if not exists crew jsonb not null default '[]', add column if not exists typing timestamptz;
+
+-- the person took the talking limit off in this chat
+alter table rc.rooms add column if not exists free boolean not null default false;
