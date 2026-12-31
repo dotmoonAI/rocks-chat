@@ -1,3 +1,7 @@
+# Not under the AGPL
+
+- **Glass engine** (`engine/src/glass.wgsl`, `lib.rs`, `spring.rs`, `icons.rs`): Copyright (C) 2026 DotMoon, all rights reserved.
+
 # Not ours
 - **Inter** and **Noto Color Emoji**: SIL Open Font License 1.1, see `assets/OFL.txt`.
 - **Photos**: public domain or CC0, see `assets/PHOTOS.md`.
